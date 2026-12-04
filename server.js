@@ -1,4 +1,7 @@
 import express from 'express';
+import { accesoAula } from './acceso.js';
+import { createServer as servidorHttps } from 'node:https';
+import { readFileSync as cargarCertificado } from 'node:fs';
 import { readArticle } from './lector-kiwix.mjs';
 import { rutasAula } from './gestion-aula.js';
 import { DatabaseSync } from 'node:sqlite';
@@ -455,7 +458,8 @@ const isUp = (url) => fetch(url).then((r) => r.ok, () => false);
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
-app.use('/api/v1', rutasAula(db, pregunta => responderAnna({ question: pregunta })));
+const gestion = rutasAula(db, pregunta => responderAnna({ question: pregunta }));
+app.use('/api/v1', accesoAula(db), gestion);
 
 app.get('/health', async (_req, res) => {
   const [kiwix, ollama] = await Promise.all([
@@ -581,7 +585,9 @@ app.post('/api/ask', async (req, res) => {
 });
 
 // 0.0.0.0: los celulares del salón entran por la red del router (http://<IP del servidor>:PORT).
-const HOST = process.env.HOST ?? '0.0.0.0';
-app.listen(PORT, HOST, () => {
-  console.log(`Anna IA backend en http://${HOST}:${PORT}`);
+const HOST = process.env.HOST ?? '127.0.0.1';
+const tls = process.env.ANNA_TLS;
+const servicio = tls ? servidorHttps({ key: cargarCertificado(path.join(tls,'servidor.key')), cert: cargarCertificado(path.join(tls,'servidor.crt')) },app) : app;
+servicio.listen(PORT, HOST, () => {
+  console.log(`Anna IA backend en ${tls ? "https" : "http"}://${HOST}:${PORT}`);
 });

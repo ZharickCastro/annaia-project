@@ -115,6 +115,22 @@ export function rutasAula(db, preguntarAnna) {
       return mostrar(fila);
     }
 
+    api.use(ruta, (req,res,next) => {
+      if (req.sesion?.rol === 'estudiante') {
+        const lectura = ['GET','HEAD'].includes(req.method);
+        const permitido = nombre === 'consultas' || (lectura && ['materias','tareas','estudiantes'].includes(nombre));
+        if (!permitido) return res.status(403).json({error:'Se requiere un docente.'});
+        if (!lectura && ['POST','PUT'].includes(req.method) && req.body?.estudianteId !== req.sesion.estudianteId)
+          return res.status(403).json({error:'La consulta pertenece a otro estudiante.'});
+      }
+      next();
+    });
+    function propio(req,registro) {
+      if (req.sesion?.rol === 'estudiante' && nombre !== 'materias' &&
+          (nombre === 'estudiantes' ? registro.id : registro.estudianteId) !== req.sesion.estudianteId)
+        throw error(403,'Registro de otro estudiante.');
+      return registro;
+    }
     api.get(ruta, (req, res) => {
       const criterios = [];
       const valores = [];
@@ -124,17 +140,21 @@ export function rutasAula(db, preguntarAnna) {
           valores.push(Number(req.query[campo]));
         }
       }
+      if (req.sesion?.rol === 'estudiante' && nombre !== 'materias') {
+        criterios.push(nombre === 'estudiantes' ? 'registro.id=?' : 'registro.estudianteId=?');
+        valores.push(req.sesion.estudianteId);
+      }
       const condiciones = criterios.length ? ' WHERE ' + criterios.join(' AND ') : '';
       let filas = db.prepare(lectura + condiciones + ' ORDER BY registro.id DESC').all(...valores).map(mostrar);
       const q = String(req.query.q || '').trim().toLocaleLowerCase('es');
       if (q) filas = filas.filter(fila => Object.values(fila).some(v => v != null && String(v).toLocaleLowerCase('es').includes(q)));
       res.json(filas);
     });
-    api.get(ruta + '/:id', (req, res) => res.json(obtener(req.params.id)));
+    api.get(ruta + '/:id', (req, res) => res.json(propio(req,obtener(req.params.id))));
 
     async function guardar(req, res) {
       const id = req.params.id;
-      const anterior = id ? obtener(id) : null;
+      const anterior = id ? propio(req,obtener(id)) : null;
       const datos = {};
       for (const campo of modulo.campos) {
         datos[campo] = validar(campo, req.body?.[campo], modulo.opcionales?.includes(campo));
@@ -173,7 +193,7 @@ export function rutasAula(db, preguntarAnna) {
     api.post(ruta, guardar);
     api.put(ruta + '/:id', guardar);
     api.delete(ruta + '/:id', (req, res) => {
-      obtener(req.params.id);
+      propio(req,obtener(req.params.id));
       db.prepare('DELETE FROM ' + tabla + ' WHERE id=?').run(req.params.id);
       res.sendStatus(204);
     });

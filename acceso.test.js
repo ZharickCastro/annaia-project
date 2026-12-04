@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {DatabaseSync} from 'node:sqlite';
+import express from 'express';
+import {accesoAula,crearCuenta} from './acceso.js';
+import {rutasAula} from './gestion-aula.js';
+
+test('Roles, permisos y ciclo de las cuentas de la aplicación Android', async t=>{
+  const db=new DatabaseSync(':memory:');
+  const app=express();
+  const gestion=rutasAula(db,async()=>({respuesta:'Agua',fuentes:['Agua']}));
+  app.use(express.json());
+  app.use('/api/v1',accesoAula(db),gestion);
+  const server=app.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async()=>{await new Promise(ok=>server.close(ok));db.close();});
+  const clave='TemporalDePrueba1';
+  await crearCuenta(db,'rector',clave,'admin');
+  async function api(method,path,code,token,data) {
+    const resp=await fetch('http://127.0.0.1:'+server.address().port+'/api/v1/'+path,
+      {method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(data)});
+    assert.equal(resp.status,code,method+' '+path);
+    return code===204?null:resp.json();
+  }
+  const login=(usuario,pass,code)=>api('POST','auth/login',code,null,{usuario,clave:pass});
+  const admin=(await login('rector',clave,200)).token;
+  await api('GET','escuelas',401);
+  await api('POST','escuelas',201,admin,{nombre:'Centro',municipio:'Uribia'});
+  await api('POST','docentes',201,admin,{nombre:'Profe',documento:'D',escuelaId:1});
+  await api('POST','grupos',201,admin,{nombre:'A',jornada:'Mañana',anio:2026,docenteId:1,escuelaId:1});
+  for(const nombre of ['Ana','Luz']) await api('POST','estudiantes',201,admin,{nombre,documento:nombre,grupoId:1});
+  await api('POST','materias',201,admin,{nombre:'Ciencias'});
+  await api('POST','tareas',201,admin,{titulo:'Leer',estado:'Pendiente',fechaEntrega:'2026-12-10',estudianteId:1,docenteId:1,materiaId:1});
+  const c=await api('POST','auth/usuarios',201,admin,{usuario:'profe',clave,rol:'docente',docenteId:1});
+  const pr=(await login('profe',clave,200)).token;
+  await api('GET','auth/usuarios',403,pr);
+  await api('GET','grupos?docenteId=1',200,pr);
+  const sesiones=[];
+  for(const e of await api('GET','auth/estudiantes',200)) sesiones.push((await api('POST','auth/estudiante',200,null,{estudianteId:e.id})).token);
+  const [ana,luz]=sesiones;
+  await api('POST','consultas',201,ana,{pregunta:'Agua',estudianteId:1});
+  assert.equal((await api('GET','consultas',200,ana)).length,1);
+  assert.deepEqual(await api('GET','consultas',200,luz),[]);
+  await api('GET','consultas/1',403,luz);await api('DELETE','consultas/1',403,luz);
+  assert.equal((await api('GET','tareas',200,ana)).length,1);
+  assert.deepEqual(await api('GET','tareas',200,luz),[]);
+  await api('POST','escuelas',403,ana,{nombre:'B'});
+  const nuevo=(await api('PUT','auth/clave',200,pr,{actual:clave,nueva:clave+'x'})).token;
+  await api('GET','auth/sesion',401,pr);
+  await api('PUT','auth/usuarios/'+c.id+'/clave',200,admin,{clave});
+  await api('GET','auth/sesion',401,nuevo);
+  for(let i=0;i<5;i++) await login('profe','otra',401);
+  await login('profe',clave,401);
+  assert.ok((await api('GET','auth/usuarios',200,admin))[0].bloqueado);
+  db.prepare('UPDATE acceso_cuentas SET hasta=? WHERE id=?').run(Date.now()-1,c.id);
+  const reinicio=(await login('profe',clave,200)).token;
+  db.prepare('UPDATE acceso_sesiones SET vence=0 WHERE cuenta=?').run(c.id);
+  await api('GET','auth/sesion',401,reinicio);
+  await api('DELETE','auth/usuarios/'+c.id,204,admin);
+  await login('profe',clave,401);
+  await api('POST','auth/logout',204,ana);
+  await api('GET','auth/sesion',401,ana);
+});
