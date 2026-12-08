@@ -1,5 +1,22 @@
 # annaia-project
 
+## Demostración del parcial en Windows
+
+Desde la carpeta que contiene `server.js`, utiliza Node.js 24 con npm y ejecuta en PowerShell:
+
+```powershell
+npm.cmd ci
+node preparar-demo.js
+$env:DB_PATH = 'anna.db.demo'
+.\Iniciar-Gestion.ps1 -Usb
+```
+
+Mantén la terminal del servidor abierta. El preparador crea una base SQLite independiente junto al servidor, con datos ficticios para los siete módulos. Se puede repetir y conserva los cambios de la práctica. Las consultas se generan al preguntarle a Anna. El servidor abre el archivo elegido mediante `DB_PATH`, prepara las tablas y comprueba sus relaciones. Para trabajar con la base habitual abre otra terminal sin esa variable.
+
+La cuenta ficticia de docente es `docente.demo`, con clave `AnnaAula2026`. El estudiante de muestra entra seleccionando **Ana Aula**. Usa estas credenciales únicamente con la base de práctica. Para probar el rol de rector, en otra terminal del backend selecciona la misma base con `$env:DB_PATH='anna.db.demo'` y ejecuta `node cuentas.js crear-admin rector <clave-propia>` sustituyendo el último argumento por tu contraseña.
+
+Para el chat instala Ollama y descarga previamente el modelo con `ollama pull qwen3.5:9b`. La carpeta de recursos debe contener `kiwix-tools/kiwix-serve.exe` y `wikipedia_es_all_nopic_2026-08.zim`. Si están en otra carpeta, añade `-Recursos 'ruta-de-recursos'` al comando del servidor. Comprueba `http://127.0.0.1:3000/health` desde el PC: `kiwix` y `ollama` deben devolver `true`; envía una pregunta para verificar que el modelo y el libro responden. Las pruebas automatizadas se ejecutan con `npm.cmd test`.
+
 Proyecto PIN4 implementado con Angular.
 
 ## Flujo de trabajo
