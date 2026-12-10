@@ -18,7 +18,7 @@ export function tablasAcceso(db) {
     huella TEXT PRIMARY KEY, cuenta INTEGER REFERENCES acceso_cuentas(id) ON DELETE CASCADE,
     estudiante INTEGER REFERENCES aula_estudiantes(id) ON DELETE CASCADE, vence INTEGER NOT NULL);`);
 }
-async function proteger(clave,sal=randomBytes(16).toString('hex')) {
+export async function proteger(clave,sal=randomBytes(16).toString('hex')) {
   return sal + ':' + (await derivar(clave,sal,64)).toString('hex');
 }
 function validarClave(clave) {
