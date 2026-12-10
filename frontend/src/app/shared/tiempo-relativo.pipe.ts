@@ -4,7 +4,6 @@ const MINUTO = 60 * 1000;
 const HORA = 60 * MINUTO;
 const DIA = 24 * HORA;
 
-/** Convierte una fecha en un texto corto como "Hace 2 horas" o "Ayer". */
 @Pipe({ name: 'tiempoRelativo' })
 export class TiempoRelativoPipe implements PipeTransform {
   transform(fecha: Date | null | undefined, ahora: number = Date.now()): string {

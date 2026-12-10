@@ -3,7 +3,6 @@ import { Consulta, Materia, Usuario } from './modelos';
 const HORA = 60 * 60 * 1000;
 const haceHoras = (horas: number) => new Date(Date.now() - horas * HORA);
 
-// Datos de prueba de la Entrega 1. En la Entrega 2 se reemplazan por GET /api/consultas.
 export const USUARIOS: Usuario[] = [
   { id: 1, nombre: 'Estudiante de prueba', rol: 'Estudiante' },
   { id: 2, nombre: 'María Epieyú', rol: 'Estudiante' },

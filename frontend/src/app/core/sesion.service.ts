@@ -3,7 +3,6 @@ import { Rol, Usuario } from './modelos';
 
 const CLAVE = 'anna-sesion';
 
-// En la Entrega 1 el estudiante usa el id 1 y el docente el id 100 para ver los datos mock.
 const ID_DEMO: Record<Rol, number> = { Estudiante: 1, Docente: 100 };
 
 @Injectable({ providedIn: 'root' })
@@ -40,6 +39,5 @@ function guardarSesion(usuario: Usuario | null): void {
     if (usuario) sessionStorage.setItem(CLAVE, JSON.stringify(usuario));
     else sessionStorage.removeItem(CLAVE);
   } catch {
-    // Sin almacenamiento disponible la sesión dura hasta recargar la página.
   }
 }

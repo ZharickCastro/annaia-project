@@ -23,12 +23,10 @@ export class ConsultasService {
   readonly mensajes = this.#mensajes.asReadonly();
   readonly cargando = this.#cargando.asReadonly();
 
-  /** Consultas de todo el grupo, de la más reciente a la más antigua (panel docente). */
   readonly historialGrupo = computed(() =>
     [...this.#consultas()].sort((a, b) => b.fecha.getTime() - a.fecha.getTime()),
   );
 
-  /** Consultas del usuario con sesión (Mis consultas). */
   readonly historial = computed(() => {
     const id = this.#sesion.usuario()?.id;
     return this.historialGrupo().filter((c) => c.usuarioId === id);
@@ -67,7 +65,6 @@ export class ConsultasService {
     if (!pregunta || this.#cargando()) return;
 
     const anteriores = this.#mensajes();
-    // La última respuesta con fuentes: si Anna contestó sin biblioteca (un consejo, una aclaración), no se pierde el tema.
     const fuentesPrevias = [...anteriores].reverse().find((m) => m.fuentes?.length)?.fuentes ?? [];
     const conversacion = anteriores
       .filter((m) => m.texto.trim())
@@ -80,7 +77,6 @@ export class ConsultasService {
     let respuesta = '';
     let fuentes: string[] = [];
     try {
-      // Los nombres de los campos (question, previousSources, history) son los que espera el backend.
       const respuestaHttp = await fetch('/api/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

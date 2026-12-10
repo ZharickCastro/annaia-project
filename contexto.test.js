@@ -13,7 +13,6 @@ test('saludos y agradecimientos no buscan en la biblioteca', () => {
 test('una pregunta con tema es nueva', () => {
   assert.equal(classify('¿Qué es un volcán?'), 'nueva');
   assert.equal(classify('¿Quién fue Simón Bolívar?', VOLCAN), 'nueva');
-  // "el" y "su" son artículos comunes: no deben convertir una pregunta nueva en seguimiento.
   assert.equal(classify('¿Cuál es el río más largo de Colombia?', VOLCAN), 'nueva');
   assert.equal(classify('¿Cuál es su capital de Francia?', VOLCAN), 'nueva');
 });
@@ -81,7 +80,6 @@ test('los trozos se cortan en frases y no se repiten', () => {
   assert.ok(t0.endsWith('.'));
   assert.notEqual(t0, t1);
   assert.ok(!t1.includes('Uno'));
-  // Si el artículo se acaba, se queda en el último trozo en vez de devolver vacío.
   assert.equal(chunkOf(texto, 99, 35), chunkOf(texto, 1, 35));
   assert.equal(chunkOf('', 0, 35), '');
 });
@@ -113,7 +111,6 @@ test('las palabras de formato no se buscan como tema', () => {
   assert.deepEqual(keywordsOf('Dame el top 5 de las medallas olímpicas'), ['medallas', 'olimpicas']);
   assert.ok(!titleCandidates('Dame el top 5 de las medallas olímpicas').includes('Top'));
   assert.equal(titleCandidates('¿Cómo hago una maqueta del sistema solar?')[0], 'Sistema solar');
-  // "¿y el segundo?" o "dame el top 5" siguen hablando del tema anterior.
   for (const q of ['¿y el segundo?', 'dame el top 5', 'dame consejos']) {
     assert.equal(classify(q, ['Juegos Olímpicos']), 'seguimiento', q);
   }
@@ -151,7 +148,6 @@ test('preguntas complejas: el tipo de respuesta', () => {
 test('una pregunta corta sin nombre propio sigue el tema anterior', () => {
   assert.equal(classify('¿cómo se puede prevenir?', ['Diabetes']), 'relacionada');
   assert.equal(classify('¿cuál de esas batallas fue la más importante?', ['Simón Bolívar']), 'relacionada');
-  // Pedir una definición o nombrar algo propio sí cambia de tema.
   assert.equal(classify('¿Qué es la fotosíntesis?', ['Diabetes']), 'nueva');
   assert.equal(classify('¿Dónde nació Gabriel García Márquez?', ['Diabetes']), 'nueva');
 });
@@ -164,7 +160,6 @@ test('lee las dos opciones de una comparación', () => {
 });
 
 test('para un top elige el anexo general y no el de un país o un año', () => {
-  // Títulos reales que devuelve Kiwix al buscar "países medallas olímpicas".
   const titulos = ['Medalla olímpica', 'Anexo:Medallistas olímpicos de Venezuela',
     'Anexo:Medallero de los Juegos Olímpicos de Río de Janeiro 2016', 'Argentina en los Juegos Olímpicos de Londres 2012',
     'Anexo:Medallero histórico de los Juegos Olímpicos de verano'];

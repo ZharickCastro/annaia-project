@@ -10,7 +10,6 @@ import { Materia } from '../core/modelos';
     <button (click)="elegir.emit(materia)" [ngClass]="temaClase" class="card-materia">
       <div class="cenefa-wayuu"></div>
 
-      <!-- Ilustración protagonizando toda la mitad derecha -->
       <div class="ilustracion-wrapper">
         <img
           [src]="'/img/materias/' + getIlustracion(materia.nombre)"
@@ -66,12 +65,10 @@ import { Materia } from '../core/modelos';
       right: 0;
       height: 16px;
       z-index: 3;
-      /* Tejido wayuu (styles.css → --tejido-wayuu). */
       background: var(--tejido-wayuu) repeat-x left center / auto 100%;
       box-shadow: 0 2px 4px rgba(0, 0, 0, 0.18);
     }
 
-    /* Ilustración grande a la derecha integrada suavemente con el fondo */
     .ilustracion-wrapper {
       position: absolute;
       top: 16px;
@@ -81,7 +78,6 @@ import { Materia } from '../core/modelos';
       background-color: #FFFFFF;
       z-index: 1;
       overflow: hidden;
-      /* Degradado suave en el borde izquierdo para que se funda con la tarjeta */
       -webkit-mask-image: linear-gradient(to right, transparent 0%, black 22%);
       mask-image: linear-gradient(to right, transparent 0%, black 22%);
       transition: transform 0.3s ease;
@@ -161,7 +157,6 @@ import { Materia } from '../core/modelos';
       box-shadow: 0 3px 6px rgba(0, 0, 0, 0.16);
     }
 
-    /* Colores vivos inspirados en los tejidos wayuu: naranja, verde, fucsia, turquesa, dorado y azul. */
     .tema-matematicas { background: linear-gradient(135deg, #ff8a1f 0%, #e4570c 100%); }
     .tema-ciencias    { background: linear-gradient(135deg, #22b35e 0%, #0f7a43 100%); }
     .tema-espanol     { background: linear-gradient(135deg, #e91e7a 0%, #9c1457 100%); }

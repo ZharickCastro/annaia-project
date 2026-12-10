@@ -11,7 +11,6 @@ import { TiempoRelativoPipe } from './tiempo-relativo.pipe';
 })
 export class TarjetaConsultaComponent {
   readonly consulta = input.required<Consulta>();
-  /** Nombre del estudiante; solo se muestra en el panel docente. */
   readonly estudiante = input<string>();
   readonly abrir = output<number>();
 }

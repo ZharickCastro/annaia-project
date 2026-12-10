@@ -54,7 +54,6 @@
   box-shadow: 0 0 0 3px var(--acento-claro);
 }
 
-/* 2 columnas fijas en pantalla normal, sin que 1 solo resultado se estire gigante */
 .rejilla-materias {
   display: grid;
   grid-template-columns: repeat(2, minmax(260px, 450px));
@@ -62,7 +61,6 @@
   gap: 1.25rem;
 }
 
-/* Solo en pantallas muy estrechas (móviles) pasa a 1 columna */
 @media (max-width: 600px) {
   .rejilla-materias {
     grid-template-columns: 1fr;

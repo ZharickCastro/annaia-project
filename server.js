@@ -35,15 +35,11 @@ const PORT = Number(process.env.PORT ?? 3000);
 const DB_PATH = process.env.DB_PATH ?? 'anna.db';
 const MAX_CONCURRENT = Number(process.env.MAX_CONCURRENT ?? 4);
 const MAX_WAITING = Number(process.env.MAX_WAITING ?? 40);
-// Memoria del modelo en tokens. Debe alcanzar para instrucciones + artículos + historial + respuesta;
-// si se pasa, Ollama borra el comienzo (las instrucciones) y Anna "olvida" quién es.
 const NUM_CTX = Number(process.env.NUM_CTX ?? 4096);
 const HISTORY_CHARS = Number(process.env.HISTORY_CHARS ?? 2400);
-// Menos texto = respuesta más rápida en CPU: el modelo tarda ~28 ms por cada pieza de texto que lee.
 const TOP_K = Number(process.env.TOP_K ?? 2);
 const CANDIDATES = 10;
 const MAX_CHARS_PER_DOC = Number(process.env.MAX_CHARS_PER_DOC ?? 900);
-// Las tablas (medalleros, rankings) ocupan más texto que un párrafo.
 const MAX_CHARS_PER_TABLE = Number(process.env.MAX_CHARS_PER_TABLE ?? 1600);
 
 const SYSTEM_PROMPT =
@@ -66,7 +62,6 @@ const SYSTEM_PROMPT_NO_LIBRARY =
 
 const BRIEF = 'Contesta directamente en 2 o 3 frases cortas, hasta 50 palabras, sin viñetas. Termina la última frase.';
 const DETAILED = 'Amplía la explicación con información nueva en un párrafo de hasta 90 palabras, sin viñetas. Termina la última frase.';
-// Formatos para lo que piden los estudiantes además de definiciones (ver intentOf en contexto.js).
 const LIST = (n) => `Responde con una lista numerada de ${n} elementos, uno por línea ("1. ..."), en el orden del contexto (por ejemplo, de mayor a menor). ` +
   'Toma los nombres y las cifras solo del contexto; en las tablas las columnas van separadas por "|". ' +
   `Si el contexto trae menos de ${n}, da los que haya y dilo. Di en una frase qué criterio ordena la lista. Termina la última frase.`;
@@ -82,7 +77,6 @@ const RECOMMEND = 'Da 3 recomendaciones concretas y prácticas, numeradas y una 
 const TIMELINE = 'Haz una línea de tiempo: entre 4 y 7 fechas en orden, una por línea, con el formato "año: hecho" en pocas palabras. ' +
   'Usa solo fechas que aparezcan en el contexto o en la conversación. Si no hay fechas suficientes, da las que haya y dilo en una frase corta. ' +
   'Termina justo después de la última fecha: no comentes de dónde salió la información ni qué fechas faltan.';
-// Ejercicios de matemáticas: el modelo hace las cuentas; la biblioteca no aporta nada aquí.
 const EXERCISE = 'Resuelve el ejercicio paso a paso. Escribe pasos numerados, uno por línea, y en cada paso la operación con su resultado (por ejemplo: "3 × 5 = 15"). ' +
   'No escribas materiales ni consejos. Termina con una línea "Resultado:" y la respuesta, simplificada si se puede.';
 const WRITING = 'Escribe el texto que pide el estudiante, en un lenguaje sencillo y apropiado para niños, de hasta 180 palabras, con un título corto en la primera línea. ' +
@@ -102,7 +96,6 @@ const NO_LIBRARY_NOTE =
 const GREETING =
   'Hola, soy Anna IA. Pregúntame sobre un tema, por ejemplo: ¿Qué es un volcán?';
 
-// Respuestas inmediatas a mensajes sociales: no gastan tiempo del modelo ni de la biblioteca.
 function socialReply(question, hasConversation) {
   const q = normalize(question);
   if (/^(gracias|muchas gracias)/.test(q)) return '¡Con gusto! Si quieres, pregúntame más sobre el tema o sobre otro.';
@@ -172,7 +165,6 @@ async function articleByTitle(title) {
 const NOT_CONTENT = /^(Categoría:|Plantilla:|Wikipedia:|Portal:|Ayuda:)|\(desambiguación\)/i;
 const LIST_PAGE = /^(Anexo:|Lista de)/i;
 
-// Con `allowLists` también acepta anexos y listas: ahí están los rankings y medalleros.
 async function searchKiwix(question, keywords, allowLists = false) {
   const query = keywords.join(' ') || question;
   const url = `${KIWIX_URL}/search?books.name=${encodeURIComponent(BOOK)}&pattern=${encodeURIComponent(query)}&format=xml&pageLength=${CANDIDATES}`;
@@ -224,12 +216,10 @@ async function searchTopic(question, extraKeywords = []) {
   return (related.length > 0 ? related : hits).slice(0, TOP_K);
 }
 
-// Busca en Kiwix solo lo necesario según el tipo de pregunta (ver classify en contexto.js).
 async function findSources(question, previousSources, kind) {
   if (kind === 'seguimiento') return reuseSources(previousSources);
 
   if (kind === 'relacionada') {
-    // Se conserva el artículo principal del tema anterior y se suma lo nuevo que pide la pregunta.
     const [previous] = await reuseSources(previousSources, 1);
     const extra = previousSources[0] ? keywordsOf(previousSources[0]) : [];
     const fresh = await searchTopic(question, extra);
@@ -242,7 +232,6 @@ async function findSources(question, previousSources, kind) {
   return reuseSources(previousSources);
 }
 
-// `part` 0 es el comienzo del artículo; en cada "dime más" se avanza al trozo siguiente.
 function refersToAnswer(question, history) {
   const answer = history.findLast(m => m.role === 'assistant');
   if (!answer) return false;
@@ -281,7 +270,6 @@ async function fetchArticle(path, question, relatedWords = [], part = 0, intent 
   if (!raw) return '';
   const html = raw.replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, '');
   if (intent === 'lista') {
-    // Para un top 5 sirve la tabla del artículo, con una frase de introducción.
     const table = tableText(raw, MAX_CHARS_PER_TABLE);
     if (table) {
       const intro = htmlToText(html.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1] ?? '').slice(0, 300);
@@ -300,7 +288,6 @@ async function fetchArticle(path, question, relatedWords = [], part = 0, intent 
     passage += htmlToText(blocks[i][2]) + ' ';
   }
   const lead = (passage.trim() || htmlToText(html)).slice(0, MAX_CHARS_PER_DOC);
-  // Una definición puede estar al inicio y la relación con la otra opción mucho más abajo.
   const prefix = Math.floor(MAX_CHARS_PER_DOC * 0.6);
   if (relatedWords.length) {
     for (const [, tag, content] of blocks) {
@@ -327,17 +314,12 @@ async function comparisonSource(title) {
     ?? results.find(hit => words.length > 0 && hit.hits === words.length);
 }
 
-// Para un top o ranking busca primero un anexo o lista ("Anexo:Medallero histórico de los Juegos Olímpicos").
-// Si la pregunta no nombra el tema ("dame el top 5"), lo toma de la conversación.
-// En un seguimiento ("dame el top 3 de los más altos" después de hablar de volcanes) suma el tema anterior.
 async function listSources(question, previousSources, kind) {
   const own = keywordsOf(question);
   const previous = kind === 'nueva' && own.length ? [] : previousSources.flatMap(keywordsOf);
   const keywords = [...new Set([...own, ...previous])];
   if (!keywords.length) return [];
   const hits = await searchKiwix(question, keywords, true);
-  // Por raíz ("medallas olímpicas" → "Medallero histórico de los Juegos Olímpicos") y sin anexos de un país
-  // o un año que la pregunta no nombra (ver bestListTitle en contexto.js).
   const best = bestListTitle(hits.map((h) => h.title), keywords, question);
   return hits.filter((h) => h.title === best);
 }
@@ -345,7 +327,6 @@ async function listSources(question, previousSources, kind) {
 async function buildContext(question, previousSources, kind, part, history, referenced, subjects, intent = null) {
   let hits = [];
   const listHits = intent === 'lista' && !subjects?.length ? await listSources(question, previousSources, kind) : [];
-  // Un consejo o una actividad sobre un tema nuevo no deben arrastrar los artículos del tema anterior.
   const reusable = ['actividad', 'recomendacion', 'escritura'].includes(intent) && kind === 'nueva' ? [] : previousSources;
   if (subjects?.length) {
     hits = (await Promise.all(subjects.map(comparisonSource))).filter(Boolean);
@@ -353,7 +334,6 @@ async function buildContext(question, previousSources, kind, part, history, refe
     hits = (await Promise.all(previousSources.map(articleByTitle))).filter(Boolean);
   }
   if (referenced) {
-    // Los títulos propuestos solo sirven para buscar: el modelo leerá artículos reales.
     const titles = await relatedTitles(question, history).catch(() => []);
     const extra = await Promise.all(titles.map(articleByTitle));
     hits = [...extra.filter(Boolean), ...hits];
@@ -369,7 +349,6 @@ async function buildContext(question, previousSources, kind, part, history, refe
       const focusWords = subjects?.length ? subjects.flatMap(keywordsOf) : keywordsOf(question);
       const related = focusWords
         .filter(word => word.length >= 4 && !own.includes(word)).map(word => word.slice(0, 6));
-      // En un anexo o lista la información está en la tabla, también en preguntas como "¿y el segundo?".
       const format = LIST_PAGE.test(h.title) ? 'lista' : intent;
       return { title: h.title, text: await fetchArticle(h.path, question, related, part, format) };
     }),
@@ -487,10 +466,7 @@ async function responderAnna(entrada, iniciar = () => {}, escribir = () => {}) {
   const referenced = /^[¿¡\s]*(?:y\s+)?(?:cuales?|cual|que|por que|como)\b/.test(normalize(question))
     && refersToAnswer(question, history);
   const kind = classify(question, previousSources);
-  // Top 5, actividad paso a paso o recomendaciones: cambian el formato, no el tema.
   const intent = comparison ? null : intentOf(question);
-  // Respuesta breve por defecto; más larga si piden detalle o es un "dime más".
-  // Una pregunta de dos partes ("explícame X y dime qué consecuencias tuvo") no cabe en 50 palabras.
   const twoParts = question.length > 60 && /\by (?:dime|que|como|por que|cual(?:es)?|cuando|donde|cuant[oa]s?|explica\w*)\b/.test(normalize(question));
   const detail = kind === 'seguimiento' || twoParts || DETAIL_REQUEST.test(normalize(question));
 
@@ -511,13 +487,10 @@ async function responderAnna(entrada, iniciar = () => {}, escribir = () => {}) {
   let mode = !comparison && (kind === 'charla' || intent === 'ejercicio') ? 'chat' : 'library';
   try {
     let docs = [];
-    // Si el planificador no responde, pedir los conceptos evita buscar «compararlos»
-    // como si fuera un tema académico. Reutilizar fuentes solo para referencias explícitas.
     let subjects = comparison ? await relatedTitles(question, history, true).catch(() =>
       /\b(?:compararlos|compararlas|comparalos|comparalas|ambos|ambas)\b/.test(normalize(question))
         ? previousSources.slice(0, 2) : [],
     ) : null;
-    // Si el planificador no encontró las dos opciones pero la pregunta las nombra ("entre X y Y"), se usan esas.
     if (subjects && subjects.length < 2 && comparisonPair(question).length === 2) subjects = comparisonPair(question);
     if (subjects && subjects.length < 2) {
       answer = subjects.length ? `¿Con qué te gustaría comparar ${subjects[0]}?` : '¿Qué dos opciones quieres comparar y para qué las usarías?';
@@ -534,7 +507,6 @@ async function responderAnna(entrada, iniciar = () => {}, escribir = () => {}) {
         mode = 'model';
       }
     }
-    // Una actividad o un consejo se pueden orientar sin artículo; un dato o un ranking no.
     const guidance = intent === 'actividad' || intent === 'recomendacion' || intent === 'escritura';
     if (mode === 'library' && docs.length === 0 && (kind !== 'nueva' || guidance)) mode = 'chat';
     sources = docs.map((d) => d.title);
@@ -542,7 +514,6 @@ async function responderAnna(entrada, iniciar = () => {}, escribir = () => {}) {
     let contextualQuestion = questionForModel(question, kind, sources);
     if (subjects?.length) contextualQuestion += '\nConceptos de la comparación: ' + subjects.join(' y ');
     if (comparison && docs.length > 1) docs = await comparisonEvidence(docs, contextualQuestion).catch(() => docs);
-    // "¿Qué diferencia hay entre X y Y y cómo lo explico con un experimento?": comparar y además proponer la actividad.
     const withActivity = comparison && intentOf(question) === 'actividad';
     const style = comparison ? (withActivity ? COMPARE + ' ' + COMPARE_WITH_ACTIVITY : COMPARE)
       : intent === 'lista' ? LIST(listSize(question))
@@ -584,7 +555,6 @@ app.post('/api/ask', async (req, res) => {
   }
 });
 
-// 0.0.0.0: los celulares del salón entran por la red del router (http://<IP del servidor>:PORT).
 const HOST = process.env.HOST ?? '127.0.0.1';
 const tls = process.env.ANNA_TLS;
 const servicio = tls ? servidorHttps({ key: cargarCertificado(path.join(tls,'servidor.key')), cert: cargarCertificado(path.join(tls,'servidor.crt')) },app) : app;

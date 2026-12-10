@@ -20,7 +20,6 @@ export class ChatComponent implements OnInit {
   protected readonly sugerencias = PREGUNTAS_FRECUENTES;
 
   constructor() {
-    // Cada vez que cambia la conversación, baja hasta el último mensaje.
     effect(() => {
       this.consultas.mensajes();
       queueMicrotask(() => {
@@ -31,7 +30,6 @@ export class ChatComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    // Inicio y Biblioteca abren el chat con ?q=<pregunta>.
     const q = this.#ruta.snapshot.queryParamMap.get('q');
     if (q) {
       this.#router.navigate([], { queryParams: {}, replaceUrl: true });
