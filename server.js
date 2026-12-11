@@ -1,4 +1,9 @@
 import express from 'express';
+import { accesoAula } from './acceso.js';
+import { createServer as servidorHttps } from 'node:https';
+import { readFileSync as cargarCertificado } from 'node:fs';
+import { readArticle } from './lector-kiwix.mjs';
+import { rutasAula } from './gestion-aula.js';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -160,8 +165,7 @@ const NON_ARTICLE = /^(Anexo:|Lista de|Categoría:|Plantilla:|Wikipedia:|Portal:
 
 async function articleByTitle(title) {
   const path = `/content/${BOOK}/${encodeURIComponent(title.replace(/ /g, '_'))}`;
-  const res = await fetch(`${KIWIX_URL}${path}`);
-  await res.body?.cancel();
+  const res = await fetch(`${KIWIX_URL}${path}`, { method: "HEAD" });
   return res.ok ? { title, path } : null;
 }
 
@@ -273,9 +277,8 @@ async function relatedTitles(question, history, comparison = false) {
 }
 
 async function fetchArticle(path, question, relatedWords = [], part = 0, intent = null) {
-  const res = await fetch(`${KIWIX_URL}${path}`);
-  if (!res.ok) return '';
-  const raw = await res.text();
+  const raw = await readArticle(new URL(KIWIX_URL + path));
+  if (!raw) return '';
   const html = raw.replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, '');
   if (intent === 'lista') {
     // Para un top 5 sirve la tabla del artículo, con una frase de introducción.
@@ -455,6 +458,8 @@ const isUp = (url) => fetch(url).then((r) => r.ok, () => false);
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
+const gestion = rutasAula(db, pregunta => responderAnna({ question: pregunta }));
+app.use('/api/v1', accesoAula(db), gestion);
 
 app.get('/health', async (_req, res) => {
   const [kiwix, ollama] = await Promise.all([
@@ -469,13 +474,13 @@ app.get(/^(?!\/api\/|\/health).*/, (_req, res) => {
   res.sendFile(path.join(FRONTEND_DIR, 'index.html'));
 });
 
-app.post('/api/ask', async (req, res) => {
-  const question = typeof req.body?.question === 'string' ? req.body.question.trim().slice(0, MAX_QUESTION_CHARS) : '';
-  if (!question) return res.status(400).json({ error: 'Falta "question"' });
-  const history = trimHistory(req.body?.history, { maxChars: HISTORY_CHARS });
+async function responderAnna(entrada, iniciar = () => {}, escribir = () => {}) {
+  const question = typeof entrada?.question === 'string' ? entrada.question.trim().slice(0, MAX_QUESTION_CHARS) : '';
+  if (!question) throw Object.assign(new Error('Falta la pregunta.'), { estado: 400 });
+  const history = trimHistory(entrada?.history, { maxChars: HISTORY_CHARS });
 
-  const previousSources = Array.isArray(req.body?.previousSources)
-    ? req.body.previousSources.filter((s) => typeof s === 'string').slice(0, TOP_K)
+  const previousSources = Array.isArray(entrada?.previousSources)
+    ? entrada.previousSources.filter((s) => typeof s === 'string').slice(0, TOP_K)
     : [];
 
   const comparison = COMPARISON_REQUEST.test(normalize(question));
@@ -491,13 +496,13 @@ app.post('/api/ask', async (req, res) => {
 
   if (kind === 'saludo' || (kind === 'charla' && !comparison && !intent && history.length === 0)) {
     const reply = kind === 'saludo' ? socialReply(question, history.length > 0) : GREETING;
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('X-Sources', encodeURIComponent(JSON.stringify(previousSources)));
-    return res.end(reply);
+    iniciar(previousSources);
+    escribir(reply);
+    return { respuesta: reply, fuentes: previousSources };
   }
 
   if (!(await acquireSlot())) {
-    return res.status(503).json({ error: 'Hay muchas consultas en espera, intenta de nuevo en un momento' });
+    throw Object.assign(new Error('Hay muchas consultas en espera, intenta de nuevo en un momento'), { estado: 503 });
   }
 
   const started = Date.now();
@@ -516,7 +521,9 @@ app.post('/api/ask', async (req, res) => {
     if (subjects && subjects.length < 2 && comparisonPair(question).length === 2) subjects = comparisonPair(question);
     if (subjects && subjects.length < 2) {
       answer = subjects.length ? `¿Con qué te gustaría comparar ${subjects[0]}?` : '¿Qué dos opciones quieres comparar y para qué las usarías?';
-      return res.type('text/plain').send(answer);
+      iniciar([]);
+      escribir(answer);
+      return { respuesta: answer, fuentes: [] };
     }
     if (mode === 'library') {
       try {
@@ -548,26 +555,39 @@ app.post('/api/ask', async (req, res) => {
     const numPredict = intent === 'actividad' || intent === 'escritura' || withActivity ? 400 : intent === 'ejercicio' ? 320 : intent ? 260 : detail || comparison ? 224 : 128;
     const messages = buildMessages(contextualQuestion, docs, history, mode, style);
 
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('X-Sources', encodeURIComponent(JSON.stringify(sources)));
+    iniciar(sources);
     for await (const text of generateAnswer(messages, numPredict)) {
-      if (!answer && mode === 'model') { answer = NO_LIBRARY_NOTE; res.write(NO_LIBRARY_NOTE); }
+      if (!answer && mode === 'model') { answer = NO_LIBRARY_NOTE; escribir(NO_LIBRARY_NOTE); }
       answer += text;
-      res.write(text);
+      escribir(text);
     }
-    res.end();
+    return { respuesta: answer, fuentes: sources };
   } catch (err) {
     console.error(err);
-    if (!res.headersSent) res.status(502).json({ error: 'No se pudo generar la respuesta' });
-    else res.end();
+    throw Object.assign(new Error('No se pudo generar la respuesta'), { estado: 502 });
   } finally {
     releaseSlot();
     insertQuery.run(question, answer, JSON.stringify(sources), Date.now() - started);
   }
+}
+
+app.post('/api/ask', async (req, res) => {
+  try {
+    await responderAnna(req.body, fuentes => {
+      res.type('text/plain; charset=utf-8');
+      res.setHeader('X-Sources', encodeURIComponent(JSON.stringify(fuentes)));
+    }, texto => res.write(texto));
+    res.end();
+  } catch (e) {
+    if (res.headersSent) return res.destroy();
+    res.status(e.estado || 500).json({ error: e.message });
+  }
 });
 
 // 0.0.0.0: los celulares del salón entran por la red del router (http://<IP del servidor>:PORT).
-const HOST = process.env.HOST ?? '0.0.0.0';
-app.listen(PORT, HOST, () => {
-  console.log(`Anna IA backend en http://${HOST}:${PORT}`);
+const HOST = process.env.HOST ?? '127.0.0.1';
+const tls = process.env.ANNA_TLS;
+const servicio = tls ? servidorHttps({ key: cargarCertificado(path.join(tls,'servidor.key')), cert: cargarCertificado(path.join(tls,'servidor.crt')) },app) : app;
+servicio.listen(PORT, HOST, () => {
+  console.log(`Anna IA backend en ${tls ? "https" : "http"}://${HOST}:${PORT}`);
 });
